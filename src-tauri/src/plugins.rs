@@ -123,6 +123,16 @@ pub fn discover() -> Vec<Endpoint> {
         .collect()
 }
 pub fn app_key(app_id: &str) -> String {
+    #[cfg(windows)]
+    {
+        let path = app_id.to_ascii_lowercase();
+        if path.ends_with("\\app\\chatgpt.exe")
+            && path.contains("\\windowsapps\\openai.codex_")
+            && path.contains("_2p2nqsd0c76g0\\app\\")
+        {
+            return "com.openai.codex".into();
+        }
+    }
     if app_id.contains('\\') || app_id.contains('/') {
         app_id
             .rsplit(['\\', '/'])
@@ -218,7 +228,7 @@ pub fn list(
     parent: &Destination,
     codex_home: &str,
 ) -> Result<(Vec<Destination>, Option<SearchContext>), String> {
-    if parent.app_id == "com.openai.codex" {
+    if app_key(&parent.app_id) == "com.openai.codex" {
         if !crate::plugin_manager::enabled("codex") {
             return Err("Codex plugin is disabled".into());
         }

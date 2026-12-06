@@ -13,18 +13,78 @@ fn executable() -> Option<PathBuf> {
     std::env::var_os("BEACONHOP_CODEX_BIN")
         .map(PathBuf::from)
         .filter(|p| p.is_file())
-        .or_else(|| {
-            [
-                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
-                "/Applications/Codex.app/Contents/Resources/codex",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|p| p.is_file())
-        })
+        .or_else(installed_executable)
+}
+
+#[cfg(target_os = "macos")]
+fn installed_executable() -> Option<PathBuf> {
+    [
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+        "/Applications/Codex.app/Contents/Resources/codex",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|p| p.is_file())
+}
+
+#[cfg(target_os = "windows")]
+fn installed_executable() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::{
+        core::{w, PCWSTR, PWSTR},
+        Win32::{
+            Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS},
+            Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily},
+        },
+    };
+
+    // Query the package registered for this user. WindowsApps cannot be enumerated
+    // reliably by a normal desktop process and the directory changes on updates.
+    unsafe {
+        let family = w!("OpenAI.Codex_2p2nqsd0c76g0");
+        let (mut count, mut length) = (0, 0);
+        if GetPackagesByPackageFamily(family, &mut count, None, &mut length, None)
+            != ERROR_INSUFFICIENT_BUFFER
+        {
+            return None;
+        }
+        let mut names = vec![PWSTR::null(); count as usize];
+        let mut buffer = vec![0u16; length as usize];
+        if GetPackagesByPackageFamily(
+            family,
+            &mut count,
+            Some(names.as_mut_ptr()),
+            &mut length,
+            Some(PWSTR(buffer.as_mut_ptr())),
+        ) != ERROR_SUCCESS
+        {
+            return None;
+        }
+        for name in names.into_iter().take(count as usize) {
+            let name = PCWSTR(name.0);
+            let mut size = 0;
+            if GetPackagePathByFullName(name, &mut size, None) != ERROR_INSUFFICIENT_BUFFER {
+                continue;
+            }
+            let mut path = vec![0u16; size as usize];
+            if GetPackagePathByFullName(name, &mut size, Some(PWSTR(path.as_mut_ptr())))
+                == ERROR_SUCCESS
+            {
+                let base = std::ffi::OsString::from_wide(&path[..size.saturating_sub(1) as usize]);
+                let cli = PathBuf::from(base)
+                    .join("app")
+                    .join("resources")
+                    .join("codex.exe");
+                if cli.is_file() {
+                    return Some(cli);
+                }
+            }
+        }
+        None
+    }
 }
 pub fn available() -> bool {
-    cfg!(target_os = "macos") && executable().is_some()
+    executable().is_some()
 }
 struct Server(Child);
 impl Drop for Server {
@@ -52,6 +112,11 @@ fn threads_with_command(
         .stderr(Stdio::null());
     if !home.is_empty() {
         command.env("CODEX_HOME", home);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
     }
     let mut child = Server(command.spawn().map_err(|e| e.to_string())?);
     let mut stdin = child.0.stdin.take().unwrap();
@@ -161,6 +226,29 @@ pub fn activate(content: &ContentRef) -> Result<bool, String> {
             .status()
             .map_err(|e| e.to_string())?;
         if status.success() {
+            return Ok(false);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows::{
+            core::PCWSTR,
+            Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        };
+        let uri: Vec<_> = format!("codex://threads/{}\0", content.item)
+            .encode_utf16()
+            .collect();
+        let status = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR::null(),
+                PCWSTR(uri.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if status.0 as isize > 32 {
             return Ok(false);
         }
     }

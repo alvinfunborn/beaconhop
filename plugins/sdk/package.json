@@ -1,6 +1,6 @@
 {
   "name": "@beaconhop/plugin-sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local application adapters for BeaconHop",
   "license": "MIT",
   "main": "index.cjs",

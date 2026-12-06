@@ -9,7 +9,7 @@ on:
       tag:
         description: 'Stable version tag, matching package.json'
         type: string
-        default: 'v1.0.0'
+        default: 'v1.1.0'
       allow_pending_edge:
         description: 'Publish while Edge review is pending; Edge store installation stays unavailable'
         type: boolean

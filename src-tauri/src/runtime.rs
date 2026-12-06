@@ -347,7 +347,7 @@ fn show(search: bool) {
     }
     for (label, other) in rt().app.webview_windows() {
         if label.starts_with("switcher-display-") {
-            let _ = other.hide();
+            crate::overview_windows::hide_panel(&other);
         }
     }
     let mut desired_size = window
@@ -401,10 +401,14 @@ fn show(search: bool) {
         }
         #[cfg(target_os = "windows")]
         {
-            let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
+            // Set the destination monitor first so its DPI applies to the requested size.
             let _ = window.set_position(tauri::PhysicalPosition::new(
                 (b.x + (b.width - width) / 2.) as i32,
                 (b.y + (b.height - height) / 2.) as i32,
+            ));
+            let _ = window.set_size(tauri::PhysicalSize::new(
+                width.round() as u32,
+                height.round() as u32,
             ));
         }
     }
@@ -759,6 +763,33 @@ fn perform(action: Action) {
                 }
             }
         }
+        Action::CreateDesktop(session_id, display_id) => {
+            if rt().engine.lock().unwrap().session.session_id != session_id {
+                return;
+            }
+            hide();
+            let result = platform::create_desktop(display_id.as_deref());
+            {
+                let _inventory = rt().inventory.lock().unwrap();
+                if let Ok(snapshot) = platform::snapshot() {
+                    rt().engine.lock().unwrap().update(snapshot);
+                }
+            }
+            if let Err(error) = result {
+                log::warn!("{error}");
+                {
+                    let mut e = rt().engine.lock().unwrap();
+                    if e.session.session_id != session_id || e.session.mode != Mode::Inactive {
+                        return;
+                    }
+                    e.session.mode = Mode::Search;
+                    e.session.error = Some(error);
+                    e.session.revision += 1;
+                }
+                show(true);
+            }
+            publish();
+        }
         Action::Cancel(session_id, origin) => {
             if rt().engine.lock().unwrap().session.session_id != session_id {
                 return;
@@ -969,6 +1000,14 @@ pub fn activate(id: Option<String>, session_id: u64) {
     }
 }
 #[tauri::command]
+pub fn create_desktop(window: tauri::WebviewWindow, session_id: u64) {
+    let mut e = rt().engine.lock().unwrap();
+    if let Some(action) = e.create_desktop(session_id, window.label()) {
+        drop(e);
+        dispatch(vec![action]);
+    }
+}
+#[tauri::command]
 pub fn cancel() {
     cancel_inner();
 }
@@ -1167,6 +1206,7 @@ pub fn set_live_preview(
     session_id: u64,
     bounds: Option<Bounds>,
     hint_bounds: Option<Bounds>,
+    occlusions: Option<Vec<Bounds>>,
 ) -> bool {
     let e = rt().engine.lock().unwrap();
     if e.session.session_id != session_id
@@ -1203,6 +1243,7 @@ pub fn set_live_preview(
         &target,
         bounds,
         hint_bounds,
+        occlusions.as_deref().unwrap_or_default(),
     )
 }
 

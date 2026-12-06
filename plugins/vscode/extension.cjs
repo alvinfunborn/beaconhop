@@ -12,6 +12,11 @@ exports.activate = async function activate(context) {
   const supported = tab => tab.input instanceof vscode.TabInputText || tab.input instanceof vscode.TabInputTextDiff || tab.input instanceof vscode.TabInputNotebook;
   const tabs = () => vscode.window.tabGroups.all.flatMap(group => group.tabs.filter(supported).map(tab => ({group, tab})));
   const uriOf = tab => tab.input.uri || tab.input.modified;
+  const sameInput = (active, target) =>
+    active && supported(active) &&
+    active.input.constructor === target.input.constructor &&
+    uriOf(active).toString() === uriOf(target).toString() &&
+    (active.input.original?.toString() ?? '') === (target.input.original?.toString() ?? '');
   const files = workspaceFiles(vscode, context.subscriptions);
   const fileTargets = new Map();
   async function search({context: requestedContext, query}, {signal}) {
@@ -87,7 +92,8 @@ exports.activate = async function activate(context) {
     for (let i=0;i<20;i++) {
       if (signal?.aborted) throw Error('Activation cancelled');
       const textReady = !(tab.input instanceof vscode.TabInputText) || (vscode.window.activeTextEditor?.document.uri.toString() === tab.input.uri.toString() && vscode.window.activeTextEditor.viewColumn === group.viewColumn);
-      if (vscode.window.tabGroups.activeTabGroup === group && group.activeTab === tab && textReady) return {context:instance,item:params.item,verified:true};
+      const activeGroup = vscode.window.tabGroups.activeTabGroup;
+      if (activeGroup.viewColumn === group.viewColumn && sameInput(activeGroup.activeTab, tab) && textReady) return {context:instance,item:params.item,verified:true};
       await new Promise(resolve => setTimeout(resolve,25));
     }
     throw new Error('VS Code did not confirm the selected editor');

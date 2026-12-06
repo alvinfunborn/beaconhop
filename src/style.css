@@ -569,6 +569,18 @@ textarea {
   color: var(--muted);
   white-space: nowrap;
 }
+.create-desktop-button {
+  flex-shrink: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.create-desktop-button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
 .icon-button {
   background: none;
   border: 0;

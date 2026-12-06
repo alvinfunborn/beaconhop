@@ -76,16 +76,27 @@ pub fn size(windows: &[Destination], available: &Bounds, compact: bool, extra: f
     best
 }
 
-// Rectangles covering a preview except the badge, shared with native Windows composition.
 #[cfg(any(target_os = "windows", test))]
-pub fn around_hint(rect: &Bounds, hint: Option<&Bounds>) -> Vec<Bounds> {
-    let Some(h) = hint else {
-        return vec![rect.clone()];
-    };
+pub fn preview_regions(rect: &Bounds, hint: Option<&Bounds>, occlusions: &[Bounds]) -> Vec<Bounds> {
+    let mut pieces = vec![rect.clone()];
+    for obstacle in hint.into_iter().chain(occlusions) {
+        pieces = pieces
+            .into_iter()
+            .flat_map(|piece| subtract(&piece, obstacle))
+            .collect();
+    }
+    pieces
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn subtract(rect: &Bounds, h: &Bounds) -> Vec<Bounds> {
     let left = h.x.clamp(rect.x, rect.x + rect.width);
     let top = h.y.clamp(rect.y, rect.y + rect.height);
     let right = (h.x + h.width).clamp(left, rect.x + rect.width);
     let bottom = (h.y + h.height).clamp(top, rect.y + rect.height);
+    if right <= left || bottom <= top {
+        return vec![rect.clone()];
+    }
     vec![
         Bounds {
             x: rect.x,
@@ -157,7 +168,7 @@ mod tests {
             width: 40.,
             height: 40.,
         };
-        let pieces = around_hint(&rect, Some(&hint));
+        let pieces = preview_regions(&rect, Some(&hint), &[]);
         assert_eq!(pieces.len(), 4);
         assert_eq!(
             pieces.iter().map(|r| r.width * r.height).sum::<f64>(),
@@ -171,7 +182,41 @@ mod tests {
                     || r.y >= hint.y + hint.height
             );
         }
-        assert_eq!(around_hint(&rect, None).len(), 1);
+        assert_eq!(preview_regions(&rect, None, &[]).len(), 1);
+    }
+
+    #[test]
+    fn previews_do_not_cover_foreground_cards_or_hints() {
+        let rect = Bounds {
+            x: 0.,
+            y: 0.,
+            width: 100.,
+            height: 100.,
+        };
+        let hint = Bounds {
+            x: 10.,
+            y: 10.,
+            width: 20.,
+            height: 20.,
+        };
+        let front = Bounds {
+            x: 60.,
+            y: 0.,
+            width: 80.,
+            height: 90.,
+        };
+        let overlapping = Bounds {
+            x: 80.,
+            y: 40.,
+            width: 50.,
+            height: 70.,
+        };
+        let clipped = preview_regions(&rect, Some(&hint), &[front, overlapping]);
+        assert_eq!(
+            clipped.iter().map(|r| r.width * r.height).sum::<f64>(),
+            5800.
+        );
+        assert!(preview_regions(&rect, None, &[rect.clone()]).is_empty());
     }
     #[test]
     fn few_windows_stay_small_and_large_inventories_fit_each_display() {

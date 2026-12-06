@@ -1,21 +1,22 @@
 import {test, expect, type Page} from '@playwright/test';
 test.use({reducedMotion:'reduce'});
 
-async function fixture(page: Page, windowsPreview = false) {
-  if(windowsPreview)await page.addInitScript(()=>Object.defineProperty(navigator,'platform',{get:()=> 'Win32'}));
+async function fixture(page: Page, nativePlatform: boolean | 'mac' = false) {
+  if (nativePlatform) await page.addInitScript(platform => Object.defineProperty(navigator, 'platform', {get: () => platform}), nativePlatform === 'mac' ? 'MacIntel' : 'Win32');
   await page.route('**/src/api.ts', async route => {
     const response = await route.fetch();
     const colors=['#315d83','#4f406d','#526a52','#69503b','#705267','#4b6566'];
     const images=colors.map((color,i) => 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="${color}"/><rect x="0" y="0" width="1200" height="42" fill="#20242e"/><circle cx="20" cy="21" r="6" fill="#e8827b"/><circle cx="40" cy="21" r="6" fill="#dbc171"/><circle cx="60" cy="21" r="6" fill="#87bb92"/><rect x="16" y="60" width="210" height="720" rx="5" fill="#171f2c"/><rect x="246" y="60" width="930" height="80" rx="6" fill="#ffffff22"/><text x="275" y="111" font-family="sans-serif" font-size="30" fill="#fff">${['Product design','engine.rs — BeaconHop','Project reference','Terminal · development','Weekend notes','Design assets'][i]}</text><path d="M280 190h600M280 230h750M280 270h660M280 310h720M280 350h560" stroke="#ffffff77" stroke-width="12"/><rect x="280" y="410" width="400" height="250" rx="8" fill="#ffffff22"/><rect x="710" y="410" width="400" height="250" rx="8" fill="#ffffff11"/></svg>`));
     const source=await response.text();
-    await route.fulfill({response,body:(windowsPreview ? source.replace('export const native = isTauri();',
-      'const native = false; const windowsPreview = true; export {windowsPreview as native};') : source)+`
+    await route.fulfill({response,body:(nativePlatform ? source.replace('export const native = isTauri();',
+      'const native = false; const nativeFixture = true; export {nativeFixture as native};') : source)+`
       const fixtureImages=${JSON.stringify(images)};
       const originalCall=call;
       call=async function(name,args={}) {
         if(name==='get_panel_presentation') return null;
         if(name==='panel_ready') { (window.__readyFrames ??= []).push({generation:args.generation, width:innerWidth,height:innerHeight, cards:[...document.querySelectorAll('.window-card')].map(n=>n.getBoundingClientRect().toJSON())});return; }
         if(name==='set_live_preview') { (window.__livePreviews ??= {})[args.id]=args;return; }
+        if(name==='create_desktop') { (window.__createdDesktops ??= []).push(args.sessionId);return; }
         if(name.includes('thumbnail')) { window.__previewIds=args.ids;return Object.fromEntries(args.ids.map(id=>[id,fixtureImages[Number(id)%6]])); }
         return originalCall(name,args);
       };
@@ -104,6 +105,46 @@ test('original stacking uses native geometry and depth, selection and search kee
   await expect(page.getByRole('option')).toHaveCount(1);
   expect(await page.locator('#window-2').boundingBox()).toEqual(original);
   await page.getByRole('textbox').press('Enter');expect((await api(page,'get_session') as any).mode).toBe('inactive');
+});
+
+test('Windows live thumbnails follow stack animation and clip behind foreground cards', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  await fixture(page, true);
+  await page.setViewportSize({width: 1376, height: 804});
+  await page.goto(left);
+  const preview = () => page.evaluate(() => (window as any).__livePreviews?.['2']);
+  const matchesCard = () => page.locator('#window-2 .native-preview-area').evaluate(node => {
+    const target = (window as any).__livePreviews?.['2']?.bounds;
+    const r = node.getBoundingClientRect();
+    return !!target && Math.abs(target.x - r.x * devicePixelRatio) < 1 &&
+      Math.abs(target.y - r.y * devicePixelRatio) < 1 && Math.abs(target.width - r.width * devicePixelRatio) < 1;
+  });
+  await expect.poll(matchesCard).toBe(true);
+  const expanded = (await preview()).bounds;
+  const toggle = page.getByRole('button', {name: 'Original stack'});
+  await toggle.click();
+  await expect.poll(async () => (await preview())?.occlusions?.length ?? 0).toBeGreaterThan(0);
+  await expect.poll(matchesCard).toBe(true);
+  expect((await preview()).bounds).not.toEqual(expanded);
+  await toggle.click();
+  await expect.poll(async () => (await preview())?.bounds).toEqual(expanded);
+  expect((await preview()).occlusions).toEqual([]);
+});
+
+test('macOS offers New desktop in the window and desktop panels', async ({page}) => {
+  await fixture(page, 'mac');
+  await page.goto(left);
+  const create = page.getByRole('button', {name: 'New desktop'});
+  await create.click();
+  await page.evaluate(() => (window as any).__changeOverview((s: any) => {
+    s.sessionId++;
+    s.layer = 'desktops';
+    s.overview = [];
+  }));
+  await create.click();
+  expect(await page.evaluate(() => (window as any).__createdDesktops)).toEqual([1, 2]);
+  await page.evaluate(() => (window as any).__changeOverview((s: any) => { s.layer = 'tabs'; }));
+  await expect(create).toHaveCount(0);
 });
 
 test('search drafts mirror between monitors during IME and after focus moves',async({page,context})=>{

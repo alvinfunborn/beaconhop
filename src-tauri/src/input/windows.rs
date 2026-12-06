@@ -12,6 +12,7 @@ static THREAD: AtomicU32 = AtomicU32::new(0);
 pub fn is_ready() -> bool {
     READY.load(Ordering::Acquire)
 }
+
 fn name(code: u32) -> String {
     match code {
         65..=90 | 48..=57 => char::from_u32(code).unwrap().to_string(),
@@ -48,6 +49,13 @@ unsafe extern "system" fn callback(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if matches!(message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP) {
             let event = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if event.dwExtraInfo == MENU_MASK {
+                return CallNextHookEx(None, code, w, l);
+            }
+            // Lock keys must reach the system and any other keyboard hooks.
+            if [VK_CAPITAL, VK_NUMLOCK, VK_SCROLL]
+                .iter()
+                .any(|key| event.vkCode == u32::from(key.0))
+            {
                 return CallNextHookEx(None, code, w, l);
             }
             let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);

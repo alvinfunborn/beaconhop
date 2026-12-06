@@ -107,7 +107,12 @@ pub fn run() {
         return;
     }
     let _ = logger::init_logger("info".into());
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    // Tao removes its Raw Input registration with this filter on Windows.
+    // BeaconHop's keyboard hook also needs events while its own WebView is focused.
+    let builder = builder.device_event_filter(tauri::DeviceEventFilter::Always);
+    let app = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             runtime::show_settings(app);
@@ -145,6 +150,7 @@ pub fn run() {
             runtime::navigate_direction,
             runtime::set_navigation,
             runtime::activate,
+            runtime::create_desktop,
             runtime::cancel,
             runtime::get_thumbnails,
             runtime::get_cached_thumbnails,

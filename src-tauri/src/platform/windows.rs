@@ -204,9 +204,31 @@ struct Inventory {
     windows: Vec<Destination>,
     manager: Option<IVirtualDesktopManager>,
 }
+
+fn has_auxiliary_style(style: u32) -> bool {
+    let click_through = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0;
+    style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || style & click_through == click_through
+}
+
+fn is_screen_buoy_overlay(name: &str, path: &str) -> bool {
+    let Some(index) = name.strip_prefix("overlay_") else {
+        return false;
+    };
+    !index.is_empty()
+        && index.bytes().all(|byte| byte.is_ascii_digit())
+        && std::path::Path::new(path)
+            .file_name()
+            .is_some_and(|exe| exe.eq_ignore_ascii_case("screen-buoy.exe"))
+}
+
+fn is_cloaked_auxiliary(cloaked: u32, current_desktop: Option<bool>) -> bool {
+    // Only a window cloaked by the shell on a known inactive desktop is a target.
+    cloaked != 0 && (cloaked != DWM_CLOAKED_SHELL || current_desktop != Some(false))
+}
+
 unsafe extern "system" fn window_callback(hwnd: HWND, param: LPARAM) -> BOOL {
     let inventory = &mut *(param.0 as *mut Inventory);
-    if !IsWindowVisible(hwnd).as_bool() {
+    if !IsWindowVisible(hwnd).as_bool() || hwnd == GetShellWindow() {
         return true.into();
     }
     let mut pid = 0;
@@ -215,7 +237,7 @@ unsafe extern "system" fn window_callback(hwnd: HWND, param: LPARAM) -> BOOL {
         return true.into();
     }
     let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-    if style & WS_EX_TOOLWINDOW.0 != 0 || style & WS_EX_NOACTIVATE.0 != 0 {
+    if has_auxiliary_style(style) {
         return true.into();
     }
     if GetWindow(hwnd, GW_OWNER)
@@ -265,11 +287,14 @@ unsafe extern "system" fn window_callback(hwnd: HWND, param: LPARAM) -> BOOL {
         &mut cloaked as *mut _ as *mut c_void,
         size_of::<u32>() as u32,
     );
-    // DWM_CLOAKED_SHELL is also how Windows represents windows on another desktop.
-    if cloaked != 0 && current != Some(false) {
+    if is_cloaked_auxiliary(cloaked, current) {
         return true.into();
     }
     let path = app_path(pid);
+    // Debug overlays and windows mid-construction may have no overlay styles yet.
+    if is_screen_buoy_overlay(&name, &path) {
+        return true.into();
+    }
     let app_name = std::path::Path::new(&path)
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -309,7 +334,18 @@ pub fn focused_id() -> Option<String> {
         let hwnd = GetForegroundWindow();
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        (pid != 0 && pid != std::process::id()).then(|| id(hwnd, pid))
+        if pid == 0
+            || pid == std::process::id()
+            || hwnd == GetShellWindow()
+            || has_auxiliary_style(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32)
+        {
+            return None;
+        }
+        let name = title(hwnd);
+        if name.starts_with("overlay_") && is_screen_buoy_overlay(&name, &app_path(pid)) {
+            return None;
+        }
+        Some(id(hwnd, pid))
     }
 }
 pub fn snapshot() -> Result<Snapshot, String> {
@@ -399,6 +435,19 @@ pub fn activate_desktop(id: &str) -> Result<(), String> {
         .into_iter()
         .find(|d| d.get_id().is_ok_and(|guid| format!("{guid:?}") == id))
         .ok_or("That desktop no longer exists")?;
+    switch_to_desktop(target, id)
+}
+
+pub fn create_desktop(_display_id: Option<&str>) -> Result<(), String> {
+    let desktop = winvd::create_desktop().map_err(|e| format!("Desktop creation failed: {e:?}"))?;
+    let id = desktop
+        .get_id()
+        .map_err(|e| format!("Windows created the desktop but could not identify it: {e:?}"))?;
+    switch_to_desktop(desktop, &format!("{id:?}"))
+        .map_err(|error| format!("Windows created the desktop but could not switch to it. {error}"))
+}
+
+fn switch_to_desktop(target: winvd::Desktop, id: &str) -> Result<(), String> {
     winvd::switch_desktop(target).map_err(|e| format!("Desktop switch failed: {e:?}"))?;
     for _ in 0..40 {
         if winvd::get_current_desktop()
@@ -411,6 +460,66 @@ pub fn activate_desktop(id: &str) -> Result<(), String> {
     }
     Err("Windows did not confirm the selected desktop".into())
 }
+
+#[cfg(test)]
+#[test]
+fn window_filters_preserve_real_app_windows() {
+    let overlay = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_TOPMOST.0 | WS_EX_APPWINDOW.0;
+    assert!(has_auxiliary_style(overlay));
+    assert!(!has_auxiliary_style(
+        WS_EX_LAYERED.0 | WS_EX_TOPMOST.0 | WS_EX_APPWINDOW.0
+    ));
+    assert!(!has_auxiliary_style(
+        WS_EX_TRANSPARENT.0 | WS_EX_APPWINDOW.0
+    ));
+    assert!(has_auxiliary_style(WS_EX_TOOLWINDOW.0));
+    assert!(has_auxiliary_style(WS_EX_NOACTIVATE.0));
+    assert!(is_screen_buoy_overlay(
+        "overlay_12",
+        r"D:\apps\Screen-Buoy.EXE"
+    ));
+    assert!(!is_screen_buoy_overlay(
+        "Screen Buoy",
+        r"D:\apps\screen-buoy.exe"
+    ));
+    assert!(!is_screen_buoy_overlay("overlay_12", r"D:\apps\other.exe"));
+    assert!(!is_cloaked_auxiliary(0, None));
+    assert!(!is_cloaked_auxiliary(DWM_CLOAKED_SHELL, Some(false)));
+    assert!(is_cloaked_auxiliary(DWM_CLOAKED_SHELL, None));
+    assert!(is_cloaked_auxiliary(DWM_CLOAKED_SHELL, Some(true)));
+    assert!(is_cloaked_auxiliary(DWM_CLOAKED_APP, Some(false)));
+    assert!(is_cloaked_auxiliary(
+        DWM_CLOAKED_SHELL | DWM_CLOAKED_INHERITED,
+        Some(false)
+    ));
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Creates one temporary virtual desktop in the interactive Windows session"]
+fn switches_to_empty_desktop_and_returns() {
+    let original = winvd::get_current_desktop().expect("read current desktop");
+    let original_id = format!("{:?}", original.get_id().expect("original desktop ID"));
+    let temporary = winvd::create_desktop().expect("create temporary desktop");
+    let result = temporary
+        .get_id()
+        .map_err(|error| format!("temporary desktop ID: {error:?}"))
+        .and_then(|id| {
+            let temporary_id = format!("{id:?}");
+            activate_desktop(&temporary_id)?;
+            let listed = desktop_inventory()
+                .iter()
+                .any(|desktop| desktop.current && desktop.id == temporary_id);
+            if !listed {
+                return Err("the temporary desktop was not the current inventory entry".into());
+            }
+            activate_desktop(&original_id)
+        });
+    let cleanup = winvd::remove_desktop(temporary, original);
+    cleanup.expect("remove temporary desktop");
+    result.expect("switch to the empty desktop and return");
+}
+
 pub fn activate(w: &Destination) -> Result<(), String> {
     unsafe {
         let hwnd = HWND(w.native_id as *mut c_void);
@@ -584,13 +693,33 @@ pub fn show_panel(window: &tauri::WebviewWindow, search: bool) {
     }
 }
 
+pub fn hide_panel(window: &tauri::WebviewWindow) {
+    let panel = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        // Keep Tao's visibility state for search panels in sync. Hold panels
+        // shown with SW_SHOWNOACTIVATE bypass that state and need a native hide.
+        let _ = panel.hide();
+        if let Ok(hwnd) = panel.hwnd() {
+            unsafe {
+                let hwnd = HWND(hwnd.0);
+                if IsWindowVisible(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+        }
+    });
+}
+
 use once_cell::sync::Lazy;
 use std::{collections::HashMap, sync::Mutex};
-static LIVE_PREVIEWS: Lazy<Mutex<HashMap<String, isize>>> =
+static LIVE_PREVIEWS: Lazy<Mutex<HashMap<String, Vec<isize>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 pub fn clear_previews() {
     let mut previews = LIVE_PREVIEWS.lock().unwrap();
-    for (_, handle) in previews.drain() {
+    unregister_thumbnails(previews.drain().flat_map(|(_, handles)| handles));
+}
+fn unregister_thumbnails(handles: impl IntoIterator<Item = isize>) {
+    for handle in handles {
         unsafe {
             let _ = DwmUnregisterThumbnail(handle);
         }
@@ -602,57 +731,42 @@ pub fn live_preview(
     target: &Destination,
     bounds: Option<Bounds>,
     hint: Option<Bounds>,
+    occlusions: &[Bounds],
 ) -> bool {
     let mut previews = LIVE_PREVIEWS.lock().unwrap();
-    let Some(b) = bounds else {
-        for slot in 0..4 {
-            if let Some(handle) = previews.remove(&format!("{key}:{slot}")) {
-                unsafe {
-                    let _ = DwmUnregisterThumbnail(handle);
-                }
-            }
-        }
-        return false;
-    };
-    let Ok(destination) = panel.hwnd() else {
+    let mut handles = previews.remove(key).unwrap_or_default().into_iter();
+    let (Some(b), Ok(destination)) = (bounds, panel.hwnd()) else {
+        unregister_thumbnails(handles);
         return false;
     };
     let source = HWND(target.native_id as *mut c_void);
-    let mut updated = false;
+    let register = || unsafe { DwmRegisterThumbnail(HWND(destination.0), source).ok() };
+    let Some(first) = handles.next().or_else(register) else {
+        return false;
+    };
+    let mut reusable = std::iter::once(first).chain(handles);
     unsafe {
-        // DWM thumbnails composite above the WebView. Leave a center hole for
-        // the HTML hint instead of letting the native preview cover its badge.
-        for slot in 0..4 {
-            let slot_key = format!("{key}:{slot}");
-            let handle = if let Some(handle) = previews.get(&slot_key) {
-                *handle
-            } else {
-                let Ok(handle) = DwmRegisterThumbnail(HWND(destination.0), source) else {
-                    continue;
-                };
-                previews.insert(slot_key.clone(), handle);
-                handle
-            };
-            let Ok(size) = DwmQueryThumbnailSourceSize(handle) else {
-                continue;
-            };
-            let scale = (b.width / size.cx.max(1) as f64).min(b.height / size.cy.max(1) as f64);
-            if scale <= 0. {
-                continue;
-            }
-            let width = size.cx as f64 * scale;
-            let height = size.cy as f64 * scale;
-            let fitted = Bounds {
-                x: b.x + (b.width - width) / 2.,
-                y: b.y + (b.height - height) / 2.,
-                width,
-                height,
-            };
-            let pieces = crate::panel::around_hint(&fitted, hint.as_ref());
-            let Some(piece) = pieces.get(slot) else {
-                if let Some(handle) = previews.remove(&slot_key) {
-                    let _ = DwmUnregisterThumbnail(handle);
-                }
+        let Ok(size) = DwmQueryThumbnailSourceSize(first) else {
+            unregister_thumbnails(reusable);
+            return false;
+        };
+        let scale = (b.width / size.cx.max(1) as f64).min(b.height / size.cy.max(1) as f64);
+        if !scale.is_finite() || scale <= 0. {
+            unregister_thumbnails(reusable);
+            return false;
+        }
+        let width = size.cx as f64 * scale;
+        let height = size.cy as f64 * scale;
+        let fitted = Bounds {
+            x: b.x + (b.width - width) / 2.,
+            y: b.y + (b.height - height) / 2.,
+            width,
+            height,
+        };
+        let pieces = crate::panel::preview_regions(&fitted, hint.as_ref(), occlusions);
+        let mut active = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            let Some(handle) = reusable.next().or_else(register) else {
                 continue;
             };
             let properties = DWM_THUMBNAIL_PROPERTIES {
@@ -677,8 +791,17 @@ pub fn live_preview(
                 fVisible: true.into(),
                 fSourceClientAreaOnly: false.into(),
             };
-            updated |= DwmUpdateThumbnailProperties(handle, &properties).is_ok();
+            if DwmUpdateThumbnailProperties(handle, &properties).is_ok() {
+                active.push(handle);
+            } else {
+                let _ = DwmUnregisterThumbnail(handle);
+            }
         }
+        unregister_thumbnails(reusable);
+        if active.is_empty() {
+            return false;
+        }
+        previews.insert(key.to_owned(), active);
     }
-    updated
+    true
 }

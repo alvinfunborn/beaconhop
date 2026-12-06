@@ -21,6 +21,7 @@ pub enum Action {
     Show,
     Search,
     Activate(u64, Destination),
+    CreateDesktop(u64, Option<String>),
     ScreenBuoy(u64, Destination, Vec<u32>),
     LoadTabs(u64, Destination),
     Continue(u64, Destination, Layer),
@@ -924,6 +925,30 @@ impl Engine {
         self.session.revision += 1;
         vec![Action::Cancel(self.session.session_id, None)]
     }
+    pub fn create_desktop(&mut self, session_id: u64, panel_label: &str) -> Option<Action> {
+        if self.session.session_id != session_id
+            || self.session.mode == Mode::Inactive
+            || self.session.loading
+            || !matches!(self.session.layer, Layer::Windows | Layer::Desktops)
+        {
+            return None;
+        }
+        let display = if self.session.overview.is_empty() && panel_label == "switcher" {
+            self.session.display.as_ref()
+        } else {
+            Some(
+                &self
+                    .session
+                    .overview
+                    .iter()
+                    .find(|p| p.label == panel_label)?
+                    .display,
+            )
+        };
+        let display_id = display.map(|display| display.id.clone());
+        self.dismiss();
+        Some(Action::CreateDesktop(session_id, display_id))
+    }
     pub fn handle(&mut self, mut event: KeyEvent) -> Response {
         let mut response = Response::default();
         if event.down {
@@ -1351,6 +1376,37 @@ mod tests {
             down,
             repeat: false,
         }
+    }
+    #[test]
+    fn create_desktop_consumes_the_session_before_modifier_release() {
+        let mut e = engine(5);
+        e.snapshot.displays = ["a", "b"]
+            .into_iter()
+            .map(|id| Display {
+                id: id.into(),
+                ..Display::default()
+            })
+            .collect();
+        e.handle(key("Tab", ALT, true));
+        e.handle(key("Tab", ALT, false));
+        let id = e.session.session_id;
+        let secondary = crate::overview::display_label("b");
+        assert!(e.create_desktop(id + 1, &secondary).is_none());
+        assert!(e.create_desktop(id, "main").is_none());
+        e.session.layer = Layer::Tabs;
+        assert!(e.create_desktop(id, &secondary).is_none());
+        e.session.layer = Layer::Windows;
+        assert!(matches!(
+            e.create_desktop(id, &secondary),
+            Some(Action::CreateDesktop(created_id, Some(display_id))) if created_id == id && display_id == "b"
+        ));
+        assert_eq!(e.session.mode, Mode::Inactive);
+        assert!(e.create_desktop(id, "switcher").is_none());
+        assert!(!e
+            .handle(key("Alt", 0, false))
+            .actions
+            .iter()
+            .any(|action| matches!(action, Action::Activate(..))));
     }
     #[test]
     fn complete_hint_commits_immediately_and_drains_key_releases() {

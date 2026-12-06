@@ -1022,6 +1022,8 @@ function Switcher({ config, zh }: { config: Config; zh: boolean }) {
     call("set_navigation", {sessionId:session.sessionId,rectangles}).catch(()=>{});
   }, [session,tiles]);
   const isSearch = session?.mode === "search";
+  const showCreateDesktop = native && participating && session && session.mode !== "inactive"
+    && (session.layer === "windows" || session.layer === "desktops");
   const selectedPanel = session?.overview?.find(p => p.slots.includes(session?.selected ?? ""));
   return (
     <div
@@ -1095,6 +1097,17 @@ function Switcher({ config, zh }: { config: Config; zh: boolean }) {
             </>
           )}
         </div>
+        {showCreateDesktop && (
+          <button
+            type="button"
+            className="create-desktop-button"
+            disabled={session.loading}
+            onKeyDown={e => { if (e.key === "Enter") e.stopPropagation(); }}
+            onClick={() => action("create_desktop", {sessionId:session.sessionId})}
+          >
+            <span aria-hidden="true">+</span> {t("New desktop")}
+          </button>
+        )}
         {panel && <button className="icon-button" title={t("Original stack")} aria-label={t("Original stack")} aria-pressed={stacked} onClick={()=>setStack({sessionId:session?.sessionId,mode:session?.mode,value:!stacked})}><Icon name="layers" /></button>}
         <span className="count">{visible.length}</span>
         <button
@@ -1287,6 +1300,7 @@ function WindowCard({
   const element = useRef<HTMLButtonElement>(null);
   const previousTile = useRef<Tile>();
   const previousStack = useRef(stacked);
+  const stackAnimation = useRef<Animation>();
   useLayoutEffect(() => {
     // Opening should land directly on the final layout. Only an explicit
     // in-session geometry change (e.g. Original stack) animates between tiles.
@@ -1300,28 +1314,33 @@ function WindowCard({
       {transformOrigin:"0 0",transform:`translate(${from.x-tile.x}px, ${from.y-tile.y}px) scale(${from.width/tile.width}, ${from.height/tile.height})`,filter:"brightness(.8)"},
       {transformOrigin:"0 0",transform:"none",filter:"brightness(1)"},
     ],{duration:320,easing:"cubic-bezier(.2,.7,.25,1)"});
-    return ()=>animation.cancel();
+    stackAnimation.current=animation;
+    return ()=>{
+      stackAnimation.current=undefined;
+      animation.cancel();
+    };
   },[tile?.x,tile?.y,tile?.width,tile?.height,depth,stacked]);
 
   useEffect(() => {
     if (!windowsNative || w.content || !thumbnails || filtered || !previewArea.current) return;
     const node = previewArea.current;
+    const list = node.closest(".window-list")!;
     let frame = 0;
     let alive = true;
     const update = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const r = node.getBoundingClientRect(),
-          container = node.closest(".window-list")!.getBoundingClientRect();
+        // The native thumbnail does not follow CSS transforms. Measure the
+        // committed geometry once the cards finish moving.
+        if (!alive || stackAnimation.current?.playState === "running") return;
+        const r = node.getBoundingClientRect(), container = list.getBoundingClientRect();
         const scale = devicePixelRatio;
+        const physicalRect = (rect: DOMRect) => ({
+          x: rect.x * scale, y: rect.y * scale, width: rect.width * scale, height: rect.height * scale,
+        });
         const bounds =
           r.top >= container.top && r.bottom <= container.bottom
-            ? {
-                x: r.x * scale,
-                y: r.y * scale,
-                width: r.width * scale,
-                height: r.height * scale,
-              }
+            ? physicalRect(r)
             : null;
         const badge = element.current?.querySelector<HTMLElement>(".window-hint,.window-focus-marker");
         const hint = badge?.getBoundingClientRect();
@@ -1333,10 +1352,19 @@ function WindowCard({
         const height = badge ? badge.offsetHeight * (sign ? 1.04 : 1) + extra * 2 : 0;
         const hintBounds = hint ? { x: (hint.x + hint.width / 2 - width / 2) * scale,
           y: (hint.y + hint.height / 2 - height / 2) * scale, width:width * scale, height:height * scale } : null;
-        if (alive)
-          call("set_live_preview", { id: w.id, sessionId, bounds, hintBounds }).catch(
-            () => {},
-          );
+        // Unlike images in the document, DWM draws over every card. Clip the
+        // visible pieces of a back window to the same stacking order as the UI.
+        const occlusions = bounds && stacked && depth !== undefined
+          ? Array.from(list.querySelectorAll<HTMLElement>('.window-card:not([aria-hidden="true"])'))
+              .filter(card => card !== element.current && (
+                Number(card.style.zIndex) > depth || Number(card.style.zIndex) === depth &&
+                !!(element.current!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)
+              ))
+              .map(card => card.getBoundingClientRect())
+              .filter(card => intersects(r, card))
+              .map(physicalRect)
+          : [];
+        call("set_live_preview", { id: w.id, sessionId, bounds, hintBounds, occlusions }).catch(() => {});
       });
     };
     const observer = new ResizeObserver(update);
@@ -1346,6 +1374,7 @@ function WindowCard({
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", update);
     update();
+    stackAnimation.current?.finished.then(() => { if (alive) update(); }, () => {});
     return () => {
       alive = false;
       cancelAnimationFrame(frame);
@@ -1356,7 +1385,7 @@ function WindowCard({
         () => {},
       );
     };
-  }, [w.id, sessionId, thumbnails, filtered, search, selected, departure, depth, tile?.x, tile?.y, tile?.width, tile?.height]);
+  }, [w.id, sessionId, thumbnails, filtered, search, selected, departure, prefix, depth, stacked, tile?.x, tile?.y, tile?.width, tile?.height]);
   return (
     <button
       ref={element}

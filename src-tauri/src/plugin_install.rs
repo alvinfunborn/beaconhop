@@ -111,22 +111,55 @@ fn code_app() -> Option<CodeApp> {
             } else {
                 "Microsoft VS Code"
             };
-            for base in [
+            let command = if insiders {
+                "code-insiders.cmd"
+            } else {
+                "code.cmd"
+            };
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let custom = std::env::split_paths(&path).filter_map(|bin| {
+                (bin.file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("bin"))
+                    && bin.join(command).is_file())
+                .then(|| bin.parent().map(Path::to_path_buf))
+                .flatten()
+            });
+            let standard = [
                 std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Programs")),
                 std::env::var_os("ProgramFiles").map(PathBuf::from),
                 std::env::var_os("ProgramFiles(x86)").map(PathBuf::from),
             ]
             .into_iter()
             .flatten()
-            {
-                let app = base.join(folder);
+            .map(|base| base.join(folder));
+            for app in standard.chain(custom) {
+                let mut cli = app.join("resources/app/out/cli.js");
+                if !cli.is_file() {
+                    // New Windows installers store resources in the versioned
+                    // directory referenced by the app's bundled CLI launcher.
+                    if let Ok(launcher) = std::fs::read_to_string(app.join("bin").join(command)) {
+                        for path in launcher.split('"') {
+                            let Some(version) = path
+                                .strip_prefix(r"%~dp0..\")
+                                .and_then(|part| part.strip_suffix(r"\resources\app\out\cli.js"))
+                            else {
+                                continue;
+                            };
+                            if !version.is_empty() && version.bytes().all(|c| c.is_ascii_hexdigit())
+                            {
+                                cli = app.join(version).join("resources/app/out/cli.js");
+                                break;
+                            }
+                        }
+                    }
+                }
                 bases.push(CodeApp {
                     executable: app.join(if insiders {
                         "Code - Insiders.exe"
                     } else {
                         "Code.exe"
                     }),
-                    cli: app.join("resources/app/out/cli.js"),
+                    cli,
                     insiders,
                     #[cfg(test)]
                     isolation: None,

@@ -100,7 +100,7 @@ pub fn prepare(app: &AppHandle, panels: &[OverviewPanel]) -> tauri::Result<Vec<W
         .collect::<tauri::Result<Vec<_>>>()?;
     for (label, window) in app.webview_windows() {
         if is_panel(&label) && !panels.iter().any(|p| p.label == label) {
-            let _ = window.hide();
+            hide_panel(&window);
         }
     }
     for (panel, window) in panels.iter().zip(&windows) {
@@ -109,11 +109,18 @@ pub fn prepare(app: &AppHandle, panels: &[OverviewPanel]) -> tauri::Result<Vec<W
     Ok(windows)
 }
 
+pub fn hide_panel(window: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    platform::hide_panel(window);
+    #[cfg(target_os = "macos")]
+    let _ = window.hide();
+}
+
 pub fn hide(app: &AppHandle) {
     platform::clear_previews();
     for (label, window) in app.webview_windows() {
         if is_panel(&label) {
-            let _ = window.hide();
+            hide_panel(&window);
         }
     }
 }

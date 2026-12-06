@@ -6,6 +6,7 @@ extern "C" {
     fn bh_snapshot() -> *mut c_char;
     fn bh_activate(pid: i32, id: u32) -> *mut c_char;
     fn bh_activate_desktop(id: u64) -> *mut c_char;
+    fn bh_create_desktop(display_id: u32) -> *mut c_char;
     fn bh_thumbnails(ids: *const c_char) -> *mut c_char;
     fn bh_free(p: *mut c_char);
     fn bh_screen_permission(request: bool) -> bool;
@@ -38,6 +39,15 @@ pub fn activate(w: &Destination) -> Result<(), String> {
 pub fn activate_desktop(id: &str) -> Result<(), String> {
     let id = id.parse::<u64>().map_err(|_| "Invalid desktop ID")?;
     match unsafe { string(bh_activate_desktop(id)) } {
+        None => Ok(()),
+        Some(error) => Err(error),
+    }
+}
+pub fn create_desktop(display_id: Option<&str>) -> Result<(), String> {
+    let display_id = display_id
+        .and_then(|id| id.parse::<u32>().ok())
+        .ok_or("Could not identify the display for the new desktop.")?;
+    match unsafe { string(bh_create_desktop(display_id)) } {
         None => Ok(()),
         Some(error) => Err(error),
     }
@@ -136,6 +146,7 @@ pub fn live_preview(
     _: &Destination,
     _: Option<Bounds>,
     _: Option<Bounds>,
+    _: &[Bounds],
 ) -> bool {
     false
 }

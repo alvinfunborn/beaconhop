@@ -142,61 +142,136 @@ private func desktopRecords() -> [DesktopRecord] {
     }
     return records
 }
+private func waitFor<T>(_ timeout: TimeInterval, _ observe: () -> T?) -> T? {
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    repeat {
+        if let result = observe() { return result }
+        Thread.sleep(forTimeInterval: 0.04)
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    return nil
+}
+
+private struct MissionControl {
+    // WindowManager owns the controls on newer macOS versions. Dock may still
+    // publish an empty "mc" placeholder while Mission Control is closed.
+    private let applications = ["com.apple.WindowManager", "com.apple.dock"].compactMap { identifier -> AXUIElement? in
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        return element
+    }
+
+    private func children(_ node: AXUIElement) -> [AXUIElement] {
+        attr(node, "AXChildren") as? [AXUIElement] ?? []
+    }
+
+    private func named(_ node: AXUIElement, _ name: String) -> AXUIElement? {
+        children(node).first { attr($0, "AXIdentifier") as? String == name }
+    }
+
+    private func displays() -> [AXUIElement] {
+        applications.flatMap { app in
+            (children(app) + (named(app, "mc").map(children) ?? [])).filter {
+                attr($0, "AXIdentifier") as? String == "mc.display"
+            }
+        }
+    }
+
+    private func control(_ name: String, on displayID: UInt32) -> AXUIElement? {
+        for display in displays() {
+            let id = (attr(display, "AXDisplayID") as? NSNumber)?.uint32Value
+            let matches = id.map { $0 == displayID } ?? (
+                bounds(attr(display, "AXPosition"), attr(display, "AXSize"), fallback: .zero)
+                    == CGDisplayBounds(displayID)
+            )
+            if matches, let spaceBar = named(display, "mc.spaces"), let button = named(spaceBar, name) {
+                return button
+            }
+        }
+        return nil
+    }
+
+    func withOpen(_ action: () -> String?) -> String? {
+        let openedHere = displays().isEmpty
+        if openedHere {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            process.arguments = ["/System/Applications/Mission Control.app"]
+            do {
+                try process.run()
+                process.waitUntilExit()
+                guard process.terminationStatus == 0 else { return "Could not open Mission Control." }
+            } catch {
+                return "Could not open Mission Control."
+            }
+        }
+        let error = action()
+        if error != nil, openedHere, !displays().isEmpty {
+            // A successful Space selection closes Mission Control itself.
+            CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true)?.post(tap: .cghidEventTap)
+            CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false)?.post(tap: .cghidEventTap)
+        }
+        return error
+    }
+
+    func selectDesktop(_ id: UInt64, on displayID: UInt32) -> Bool {
+        guard waitFor(2, { control("mc.spaces.list", on: displayID) }) != nil else { return false }
+        Thread.sleep(forTimeInterval: 0.3)
+        let button = waitFor(1) { () -> AXUIElement? in
+            guard let list = control("mc.spaces.list", on: displayID) else { return nil }
+            // Compare stable Space IDs and AX buttons after the animation.
+            let spaces = desktopRecords().filter { $0.display == displayID }
+            let buttons = children(list)
+            guard spaces.count == buttons.count, let index = spaces.firstIndex(where: { $0.id == id }) else { return nil }
+            return buttons[index]
+        }
+        guard let button else { return false }
+        _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        return waitFor(1.6) {
+            desktopRecords().first { $0.id == id && $0.current }
+        } != nil
+    }
+
+    func createDesktop(on displayID: UInt32) -> String? {
+        guard let add = waitFor(2, { control("mc.spaces.add", on: displayID) }) else {
+            return "Mission Control did not provide an Add Desktop button on this display."
+        }
+        let previousIDs = Set(desktopRecords().map(\.id))
+        // Press Add once. The AX call may time out while the Space still gets created.
+        _ = AXUIElementPerformAction(add, kAXPressAction as CFString)
+        let newDesktops = waitFor(2) { () -> [DesktopRecord]? in
+            let added = desktopRecords().filter { $0.display == displayID && !$0.fullScreen && !previousIDs.contains($0.id) }
+            return added.isEmpty ? nil : added
+        }
+        guard let newDesktops, newDesktops.count == 1, let target = newDesktops.first else {
+            return "Mission Control could not confirm the creation of a desktop."
+        }
+        guard target.current || selectDesktop(target.id, on: displayID) else {
+            return "Mission Control created a desktop but could not switch to it."
+        }
+        return nil
+    }
+}
+
 @_cdecl("bh_activate_desktop") public func bhActivateDesktop(_ id: UInt64) -> UnsafeMutablePointer<CChar>? {
     guard let target = desktopRecords().first(where: { $0.id == id }) else { return strdup("That desktop no longer exists.") }
     if target.current { return nil }
     guard AXIsProcessTrusted() else { return strdup("Desktop switching requires Accessibility access.") }
-    // Newer macOS versions host Mission Control in WindowManager. Dock can
-    // still publish an empty "mc" placeholder even while that UI is closed.
-    let roots = ["com.apple.WindowManager", "com.apple.dock"].compactMap { identifier -> AXUIElement? in
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier:identifier).first else { return nil }
-        let root = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(root, 0.2)
-        return root
+    let mission = MissionControl()
+    let error = mission.withOpen {
+        mission.selectDesktop(id, on: target.display) ? nil : "Mission Control could not confirm the selected desktop. This macOS version may not expose its controls."
     }
-    func children(_ node: AXUIElement) -> [AXUIElement] { attr(node,"AXChildren") as? [AXUIElement] ?? [] }
-    func named(_ node: AXUIElement, _ name: String) -> AXUIElement? { children(node).first { attr($0,"AXIdentifier") as? String == name } }
-    func missionDisplays() -> [AXUIElement] {
-        roots.flatMap { root in
-            (children(root) + (named(root,"mc").map(children) ?? [])).filter {
-                attr($0,"AXIdentifier") as? String == "mc.display"
-            }
-        }
+    return error.flatMap { strdup($0) }
+}
+
+@_cdecl("bh_create_desktop") public func bhCreateDesktop(_ displayID: UInt32) -> UnsafeMutablePointer<CChar>? {
+    guard AXIsProcessTrusted() else { return strdup("Creating a desktop requires Accessibility access.") }
+    // With shared Spaces, the inventory reports the display that owns the Spaces bar.
+    guard let owner = desktopRecords().first(where: { $0.displayIDs.contains(displayID) }) else {
+        return strdup("Could not identify the Spaces bar for this display.")
     }
-    let alreadyOpen = !missionDisplays().isEmpty
-    if !alreadyOpen {
-        let process = Process(); process.executableURL = URL(fileURLWithPath:"/usr/bin/open")
-        process.arguments = ["/System/Applications/Mission Control.app"]
-        do { try process.run(); process.waitUntilExit() } catch { return strdup("Could not open Mission Control.") }
-    }
-    let deadline = Date().addingTimeInterval(2)
-    var pressed = false
-    while Date() < deadline {
-        if let display = missionDisplays().first(where: { (attr($0,"AXDisplayID") as? NSNumber)?.uint32Value == target.display }),
-           let spaces = named(display,"mc.spaces"), let list = named(spaces,"mc.spaces.list") {
-            Thread.sleep(forTimeInterval:0.3)
-            // Re-read stable IDs after the animation, before using positional buttons.
-            let fresh = desktopRecords().filter { $0.display == target.display }
-            let buttons = children(list)
-            if fresh.count == buttons.count, let index = fresh.firstIndex(where: { $0.id == id }) {
-                pressed = AXUIElementPerformAction(buttons[index], "AXPress" as CFString) == .success
-                break
-            }
-        }
-        Thread.sleep(forTimeInterval:0.04)
-    }
-    if pressed {
-        for _ in 0..<40 {
-            if desktopRecords().contains(where: { $0.id == id && $0.current }) { return nil }
-            Thread.sleep(forTimeInterval:0.04)
-        }
-    }
-    if !alreadyOpen, !missionDisplays().isEmpty {
-        // Close only the Mission Control UI opened by this request.
-        CGEvent(keyboardEventSource:nil,virtualKey:53,keyDown:true)?.post(tap:.cghidEventTap)
-        CGEvent(keyboardEventSource:nil,virtualKey:53,keyDown:false)?.post(tap:.cghidEventTap)
-    }
-    return strdup("Mission Control could not confirm the selected desktop. This macOS version may not expose its controls.")
+    let mission = MissionControl()
+    return mission.withOpen { mission.createDesktop(on: owner.display) }.flatMap { strdup($0) }
 }
 private func icon(_ app: NSRunningApplication) -> String? {
     let key = app.bundleIdentifier ?? String(app.processIdentifier)
