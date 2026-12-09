@@ -687,8 +687,25 @@ pub fn show_panel(window: &tauri::WebviewWindow, search: bool) {
         let _ = window.set_focus();
         let _ = tauri::Emitter::emit_to(window, window.label(), "search-focus", ());
     } else if let Ok(hwnd) = window.hwnd() {
+        let hwnd = HWND(hwnd.0);
+        // Reused panels can move between monitors without taking focus. Raise
+        // each panel in the topmost band and invalidate its WebView children.
+        if let Err(error) = unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+            )
+        } {
+            log::warn!("Could not expose panel {}: {error}", window.label());
+            return;
+        }
         unsafe {
-            let _ = ShowWindow(HWND(hwnd.0), SW_SHOWNOACTIVATE);
+            let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
         }
     }
 }
@@ -697,7 +714,7 @@ pub fn hide_panel(window: &tauri::WebviewWindow) {
     let panel = window.clone();
     let _ = window.run_on_main_thread(move || {
         // Keep Tao's visibility state for search panels in sync. Hold panels
-        // shown with SW_SHOWNOACTIVATE bypass that state and need a native hide.
+        // shown natively bypass that state and need a native hide.
         let _ = panel.hide();
         if let Ok(hwnd) = panel.hwnd() {
             unsafe {

@@ -1,11 +1,19 @@
 use crate::{config::*, engine::KeyEvent, runtime};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::{cell::RefCell, collections::HashSet};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+};
 use windows::Win32::{
     Foundation::*,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-thread_local! {static PRESSED:RefCell<HashSet<u32>>=RefCell::new(HashSet::new());}
+thread_local! {
+    static PRESSED: RefCell<HashSet<u32>> = RefCell::new(HashSet::new());
+    // The shell has seen an injected key-up, but BeaconHop still owns this physical gesture.
+    static MASKED_WIN: Cell<u8> = const { Cell::new(0) };
+}
+const WIN_KEYS: [(VIRTUAL_KEY, u8); 2] = [(VK_LWIN, 1), (VK_RWIN, 2)];
 const MENU_MASK: usize = 0x42484f50;
 static READY: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -43,6 +51,53 @@ fn name(code: u32) -> String {
         _ => "Unknown".into(),
     }
 }
+
+fn injected_key(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                dwFlags: flags,
+                dwExtraInfo: MENU_MASK,
+                ..Default::default()
+            },
+        },
+    }
+}
+
+unsafe fn mask_system_gesture(win: u8, alt: bool) {
+    if win == 0 && !alt {
+        return;
+    }
+    // The dummy key prevents opening Start or the Alt menu on modifier release.
+    // Releasing Win in the system also covers global hotkeys that observe the
+    // chord separately from BeaconHop's hook, such as the Game Bar binding.
+    let dummy = VIRTUAL_KEY(0xE8);
+    let mut inputs = [
+        injected_key(dummy, KEYBD_EVENT_FLAGS(0)),
+        injected_key(dummy, KEYEVENTF_KEYUP),
+        INPUT::default(),
+        INPUT::default(),
+    ];
+    let mut count = 2;
+    for (vk, bit) in WIN_KEYS {
+        if win & bit != 0 {
+            inputs[count] = injected_key(vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY);
+            count += 1;
+        }
+    }
+    let sent = SendInput(&inputs[..count], std::mem::size_of::<INPUT>() as i32);
+    MASKED_WIN.with(|masked| {
+        let released = WIN_KEYS
+            .into_iter()
+            .filter(|(_, bit)| win & bit != 0)
+            .take(sent.saturating_sub(2) as usize)
+            .fold(0, |keys, (_, bit)| keys | bit);
+        masked.set(masked.get() | released);
+    });
+}
+
 unsafe extern "system" fn callback(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code >= 0 {
         let message = w.0 as u32;
@@ -69,11 +124,26 @@ unsafe extern "system" fn callback(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     false
                 }
             });
-            let mut modifiers = 0;
+            let masked_win = MASKED_WIN.with(Cell::get);
+            let mut held_win = 0;
+            let mut masked_event = false;
+            for (vk, bit) in WIN_KEYS {
+                if event.vkCode == u32::from(vk.0) {
+                    masked_event = masked_win & bit != 0;
+                    if !down && masked_event {
+                        MASKED_WIN.with(|keys| keys.set(masked_win & !bit));
+                    }
+                    if down {
+                        held_win |= bit;
+                    }
+                } else if masked_win & bit != 0 || GetAsyncKeyState(vk.0 as i32) < 0 {
+                    held_win |= bit;
+                }
+            }
+            let mut modifiers = if held_win != 0 { SUPER } else { 0 };
             for (left, right, bit) in [
                 (VK_LMENU, VK_RMENU, ALT),
                 (VK_LCONTROL, VK_RCONTROL, CTRL),
-                (VK_LWIN, VK_RWIN, SUPER),
                 (VK_LSHIFT, VK_RSHIFT, SHIFT),
             ] {
                 let state = |vk: VIRTUAL_KEY| {
@@ -87,41 +157,25 @@ unsafe extern "system" fn callback(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     modifiers |= bit;
                 }
             }
-            if runtime::key(KeyEvent {
+            let consumed = runtime::key(KeyEvent {
                 key,
                 code: event.vkCode,
                 modifiers,
                 down,
                 repeat,
-            }) {
-                // Mask the lone Alt/Windows menu action after a swallowed shortcut.
-                // VK 0xE8 is unassigned and cannot insert text or release a physical modifier.
-                if down && !repeat && modifiers & (ALT | SUPER) != 0 {
-                    let inputs = [
-                        INPUT {
-                            r#type: INPUT_KEYBOARD,
-                            Anonymous: INPUT_0 {
-                                ki: KEYBDINPUT {
-                                    wVk: VIRTUAL_KEY(0xE8),
-                                    dwExtraInfo: MENU_MASK,
-                                    ..Default::default()
-                                },
-                            },
-                        },
-                        INPUT {
-                            r#type: INPUT_KEYBOARD,
-                            Anonymous: INPUT_0 {
-                                ki: KEYBDINPUT {
-                                    wVk: VIRTUAL_KEY(0xE8),
-                                    dwFlags: KEYEVENTF_KEYUP,
-                                    dwExtraInfo: MENU_MASK,
-                                    ..Default::default()
-                                },
-                            },
-                        },
-                    ];
-                    SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+            });
+            if masked_event && !down {
+                // Other hooks can ignore synthetic input. They still need the
+                // original key-up to balance the Win key-down they observed.
+                return CallNextHookEx(None, code, w, l);
+            }
+            if consumed {
+                if down && !repeat {
+                    mask_system_gesture(held_win & !masked_win, modifiers & ALT != 0);
                 }
+                return LRESULT(1);
+            }
+            if masked_event {
                 return LRESULT(1);
             }
         }
