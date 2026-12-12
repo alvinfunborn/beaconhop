@@ -23,6 +23,7 @@ jobs:
       - run: npm run plugins:prepare
       - run: npm run test:plugins
       - run: npm run check:version
+      - run: node --test scripts/test-website-language.mjs
       - run: npm run build
       - run: node --test scripts/test-plugin-payloads.mjs
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check

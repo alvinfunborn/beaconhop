@@ -6,6 +6,11 @@ the interface, not native OS acceptance, a real browser profile or a user's
 private workspace. The page labels them as previews with example content.
 They are not AI-generated screenshots.
 
+`sb-controls.webp` is a detail crop of Screen Buoy's already-public
+`docs/hints.png`, resized to 1500 pixels wide. It shows a real standalone native
+SB session. The page explicitly distinguishes it from the interactive handoff
+illustration, which is a schematic rather than a native integration recording.
+
 | Asset | Source |
 | --- | --- |
 | `windows.webp` | `logs/focus-sign-20261105/hint-states.png`, existing overview UI fixture |
