@@ -2,6 +2,8 @@
 <h1 align="center">BeaconHop</h1>
 <p align="center">Follow the hint. Make the hop.</p>
 
+[Website](https://alvinfunborn.github.io/beaconhop/) · [More projects](https://alvinfunborn.github.io/) · [Support development on Ko-fi](https://ko-fi.com/alvinfunborn)
+
 BeaconHop is a desktop, window and in-app content navigator for macOS and Windows, adapted from [Screen Buoy](https://github.com/alvinfunborn/screen-buoy). It brings open windows into view with stable letter hints, previews and title/application search. Localized apps can also be found by their bundle ID or executable name: `Finder` finds 访达 on a Chinese Mac.
 
 ## Interaction
