@@ -185,5 +185,8 @@
   "privacy.026": "BeaconHop 탭이 브라우저 및 편집기 탐색 데이터를 로컬에서 처리하는 방법.",
   "language.auto": "브라우저 팔로우",
   "language.label": "언어",
-  "handoff.setup": "연결 및 설정"
+  "handoff.setup": "연결 및 설정",
+  "related.title": "alvinfunborn의 다른 도구",
+  "related.screen-buoy": "키보드로 버튼을 누르거나 파일을 드래그하세요.",
+  "related.attend": "실행 중인 코딩 세션을 찾아 이전 작업을 이어 가세요."
 }

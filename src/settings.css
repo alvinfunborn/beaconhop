@@ -278,3 +278,6 @@ select { max-width: 100%; }
 .plugin-install-state.good { color:var(--success, #439d78); }
 .plugin-install-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:auto; padding-top:8px; }
 @media (max-width:900px) { .plugin-install-cards { grid-template-columns:1fr; } .plugin-welcome { flex-wrap:wrap; } }
+.about-links { display: flex; gap: 20px; justify-content: center; margin-top: 18px; }
+.about-links button { font: inherit; font-size: 13px; color: var(--accent); background: transparent; border: 0; }
+.about-links button:hover { text-decoration: underline; text-underline-offset: 4px; }

@@ -185,5 +185,8 @@
   "privacy.026": "BeaconHop Tabs, tarayıcı ve düzenleyici gezinme verilerini yerel olarak nasıl işler?",
   "language.auto": "Tarayıcıyı takip et",
   "language.label": "Dil",
-  "handoff.setup": "Bağlantı ve kurulum"
+  "handoff.setup": "Bağlantı ve kurulum",
+  "related.title": "alvinfunborn imzalı diğer araçlar",
+  "related.screen-buoy": "Klavyeyle düğmelere tıklayın veya dosyaları sürükleyin.",
+  "related.attend": "Açık kodlama oturumunu bulup kaldığınız yerden devam edin."
 }

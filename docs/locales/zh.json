@@ -185,5 +185,8 @@
   "privacy.025": "插件隐私政策——BeaconHop",
   "privacy.026": "BeaconHop Tabs 如何在本机处理浏览器与编辑器导航数据。",
   "language.label": "语言",
-  "handoff.setup": "连接与设置"
+  "handoff.setup": "连接与设置",
+  "related.title": "alvinfunborn 的其他作品",
+  "related.screen-buoy": "用键盘点击按钮、拖动文件。",
+  "related.attend": "找回上次的 AI 编程会话，看看哪些任务还在运行。"
 }

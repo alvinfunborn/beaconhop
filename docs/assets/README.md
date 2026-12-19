@@ -32,3 +32,4 @@ current captures, run `node scripts/website-preview.mjs` from the repository roo
 
 The local-only Vite transform supplies example content without modifying app
 source or production builds. Images are WebP-compressed without changing the UI.
+The Attend preview is the public console screenshot from alvinfunborn.github.io/site/assets/attend.jpg. It uses synthetic sessions.

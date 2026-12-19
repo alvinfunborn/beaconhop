@@ -636,6 +636,10 @@ function Settings({ initial, zh }: { initial: Config; zh: boolean }) {
 
               <span className="badge">{__APP_VERSION__} · macOS & Windows</span>
               <button className="about-companion" onClick={() => setTab("screen-buoy")}><img src="/screen-buoy.png" alt="" /><span><strong>Screen Buoy</strong><small>{t("Continue inside desktops and windows")}</small></span><Icon name="arrow" /></button>
+              <div className="about-links">
+                <button onClick={() => call("open_related_project", { project: "screen-buoy" }).catch(e => setError(String(e)))}>Screen Buoy ↗</button>
+                <button onClick={() => call("open_related_project", { project: "attend" }).catch(e => setError(String(e)))}>Attend ↗</button>
+              </div>
               <div className="about-details">
                 <p>
                   {t("Built on Screen Buoy. Licensed under MIT.")}

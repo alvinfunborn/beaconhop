@@ -2,7 +2,7 @@
 <h1 align="center">BeaconHop</h1>
 <p align="center">Follow the hint. Make the hop.</p>
 
-[Website](https://alvinfunborn.github.io/beaconhop/) · [More projects](https://alvinfunborn.github.io/) · [Support development on Ko-fi](https://ko-fi.com/alvinfunborn?utm_source=github&utm_medium=readme&utm_campaign=beaconhop)
+[Website](https://alvinfunborn.github.io/beaconhop/) · [More projects](https://alvinfunborn.github.io/?utm_source=beaconhop&utm_medium=readme&utm_campaign=related) · [Support development on Ko-fi](https://ko-fi.com/alvinfunborn?utm_source=github&utm_medium=readme&utm_campaign=beaconhop)
 
 BeaconHop is a desktop, window and in-app content navigator for macOS and Windows, adapted from [Screen Buoy](https://github.com/alvinfunborn/screen-buoy). It brings open windows into view with stable letter hints, previews and title/application search. Localized apps can also be found by their bundle ID or executable name: `Finder` finds 访达 on a Chinese Mac.
 
@@ -16,6 +16,11 @@ BeaconHop is a desktop, window and in-app content navigator for macOS and Window
 - All four arrow keys navigate by the visible card positions in both hold and search modes. Win + Tab initially selects the most recently used other window; further Tab / Shift + Tab follow stable preview order across displays. Escape cancels. Click a card to switch. Minimized windows are restored.
 
 All layer shortcuts and the hold-to-search key are configurable. Adding Shift to the configured hold shortcut reverses cycling, including custom Control, Command/Windows and multiple-modifier combinations (for example, Ctrl + Space / Ctrl + Shift + Space). Releasing Shift alone keeps the overview open; releasing a configured hold modifier commits the selection. Esc cancels and returns to the original window in both hold and search modes. The settings description and overview footer follow the configured keys. Desktop and display scopes are independent. Cross-desktop navigation follows a window to its existing desktop; it never moves the window.
+
+## Related tools
+
+- **[Screen Buoy](https://alvinfunborn.github.io/screen-buoy/?utm_source=beaconhop&utm_medium=readme&utm_campaign=related)** — Click a button or drag a file with the keyboard.
+- **[Attend](https://alvinfunborn.github.io/attend/?utm_source=beaconhop&utm_medium=readme&utm_campaign=related)** — Find the coding session you left running and pick up where you stopped.
 
 ## Status and systems
 

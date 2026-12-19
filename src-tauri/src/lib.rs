@@ -136,6 +136,7 @@ pub fn run() {
             screen_buoy::open_screen_buoy_download,
             updates::get_release_status,
             updates::open_releases_page,
+            updates::open_related_project,
             runtime::record_shortcut,
             runtime::restart_application,
             runtime::set_live_preview,

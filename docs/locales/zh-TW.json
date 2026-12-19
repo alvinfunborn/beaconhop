@@ -185,5 +185,8 @@
   "privacy.026": "BeaconHop標籤如何在本機處理瀏覽器和編輯器導覽資料。",
   "language.auto": "關注瀏覽器",
   "language.label": "語言",
-  "handoff.setup": "連線與設定"
+  "handoff.setup": "連線與設定",
+  "related.title": "alvinfunborn 的其他作品",
+  "related.screen-buoy": "用鍵盤點選按鈕或拖曳檔案。",
+  "related.attend": "找回剛才執行中的 AI 程式設計工作階段，接著做下去。"
 }

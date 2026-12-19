@@ -185,5 +185,8 @@
   "privacy.026": "Comment BeaconHop Tabs traite localement les données de navigation du navigateur et de l'éditeur.",
   "language.auto": "Suivre le navigateur",
   "language.label": "Langue",
-  "handoff.setup": "Connexion et configuration"
+  "handoff.setup": "Connexion et configuration",
+  "related.title": "Autres outils d’alvinfunborn",
+  "related.screen-buoy": "Cliquez sur un bouton ou déplacez un fichier au clavier.",
+  "related.attend": "Retrouvez une session de code en cours et reprenez votre travail."
 }

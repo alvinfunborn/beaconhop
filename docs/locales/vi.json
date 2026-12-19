@@ -185,5 +185,8 @@
   "privacy.026": "Cách Tab BeaconHop xử lý cục bộ dữ liệu điều hướng của trình duyệt và trình chỉnh sửa.",
   "language.auto": "Theo dõi trình duyệt",
   "language.label": "Ngôn ngữ",
-  "handoff.setup": "Kết nối và thiết lập"
+  "handoff.setup": "Kết nối và thiết lập",
+  "related.title": "Công cụ khác của alvinfunborn",
+  "related.screen-buoy": "Dùng bàn phím để nhấn nút hoặc kéo tệp.",
+  "related.attend": "Tìm phiên lập trình đang chạy và tiếp tục công việc."
 }

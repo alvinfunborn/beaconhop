@@ -138,24 +138,38 @@ async fn discover_release(current: &str, channel: &Channel) -> Result<ReleaseSta
 #[tauri::command]
 pub fn open_releases_page(app: tauri::AppHandle) -> Result<(), String> {
     let channel = Channel::configured(&app)?;
+    open_page(&channel.page)
+}
+
+#[tauri::command]
+pub fn open_related_project(project: String) -> Result<(), String> {
+    let url = match project.as_str() {
+        "screen-buoy" => "https://alvinfunborn.github.io/screen-buoy/?utm_source=beaconhop&utm_medium=app&utm_campaign=related",
+        "attend" => "https://alvinfunborn.github.io/attend/?utm_source=beaconhop&utm_medium=app&utm_campaign=related",
+        _ => return Err("Unknown project".into()),
+    };
+    open_page(url)
+}
+
+fn open_page(url: &str) -> Result<(), String> {
     // Fixed destination: the frontend cannot run arbitrary programs or URLs.
     #[cfg(target_os = "macos")]
     let status = std::process::Command::new("/usr/bin/open")
-        .arg(&channel.page)
+        .arg(url)
         .status();
     #[cfg(target_os = "windows")]
     let status = std::process::Command::new("explorer.exe")
-        .arg(&channel.page)
+        .arg(url)
         .status();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let status = std::process::Command::new("xdg-open")
-        .arg(&channel.page)
+        .arg(url)
         .status();
     status.map_err(|e| e.to_string()).and_then(|status| {
         if status.success() {
             Ok(())
         } else {
-            Err("Could not open GitHub Releases".into())
+            Err("Could not open the page".into())
         }
     })
 }

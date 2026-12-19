@@ -185,5 +185,8 @@
   "privacy.026": "How BeaconHop Tabs processes browser and editor navigation data locally.",
   "language.auto": "Follow browser",
   "language.label": "Language",
-  "handoff.setup": "Connection and setup"
+  "handoff.setup": "Connection and setup",
+  "related.title": "More by alvinfunborn",
+  "related.screen-buoy": "Click a button or drag a file with the keyboard.",
+  "related.attend": "Find the coding session you left running and pick up where you stopped."
 }

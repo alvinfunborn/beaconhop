@@ -185,5 +185,8 @@
   "privacy.026": "ＺＸＱ００１ＺＸＱタブがブラウザおよびエディタのナビゲーションデータをローカルでどのように処理するか。",
   "language.auto": "ブラウザに従ってください",
   "language.label": "言語",
-  "handoff.setup": "接続と設定"
+  "handoff.setup": "接続と設定",
+  "related.title": "alvinfunborn のほかの作品",
+  "related.screen-buoy": "キーボードでボタンを押したり、ファイルをドラッグしたりできます。",
+  "related.attend": "作業中のコーディングセッションを見つけて、続きから再開。"
 }
