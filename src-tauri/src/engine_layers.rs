@@ -73,6 +73,42 @@ fn tabs(e: &Engine) -> Vec<Destination> {
         .collect()
 }
 
+#[cfg(windows)]
+#[test]
+fn lock_key_filter_follows_rebound_shortcuts_in_every_layer() {
+    for rebound in [false, true] {
+        for layer in [Layer::Windows, Layer::Desktops, Layer::Application, Layer::Tabs] {
+            let mut e = engine();
+            e.config.hint_alphabet = "LASDFG".into();
+            // All windows belong to the focused application so every layer
+            // would otherwise include L, regardless of assignment order.
+            for w in &mut e.snapshot.windows {
+                w.app_id = "editor".into();
+            }
+            if rebound {
+                e.config.hold_shortcut = "Alt+Tab".into();
+                e.config.application_hold_shortcut = "Win+Tab".into();
+                e.config.tabs_hold_shortcut = "Ctrl+Win+Tab".into();
+                e.config.desktops_hold_shortcut = "Ctrl+Tab".into();
+            }
+            e.config.validate().unwrap();
+            e.open_layer(layer, Mode::Held, false, false, None);
+            if layer == Layer::Tabs {
+                e.tabs_loaded(e.session.session_id, Ok(tabs(&e)));
+            }
+            let uses_win = matches!(layer, Layer::Windows | Layer::Desktops) != rebound;
+            assert!(!e.session.windows.is_empty());
+            assert!(e.session.windows.iter().all(|w| !w.hint.is_empty()));
+            assert_eq!(
+                e.session.windows.iter().any(|w| w.hint.contains('L')),
+                !uses_win,
+                "{layer:?}, rebound={rebound}"
+            );
+            assert_eq!(e.config.hint_alphabet, "LASDFG");
+        }
+    }
+}
+
 #[test]
 fn vscode_ctrl_tab_is_consumed_before_editor_keybindings_in_both_directions() {
     for reverse in [false, true] {

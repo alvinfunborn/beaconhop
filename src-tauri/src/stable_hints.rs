@@ -8,7 +8,8 @@ use std::collections::{HashMap, HashSet};
 fn pool(alphabet: &str, count: usize) -> Vec<String> {
     let chars: Vec<_> = alphabet.chars().collect();
     if chars.len() < 2 {
-        return vec![];
+        // A two-character custom alphabet may have only one safe key.
+        return chars.iter().take(count).map(char::to_string).collect();
     }
     let count = count.min(chars.len() * chars.len());
     let expanded = count.saturating_sub(chars.len()).div_ceil(chars.len() - 1);
@@ -66,6 +67,23 @@ impl StableHints {
         }
     }
 
+    // Win+L is reserved by Windows even when the hook masks other Win chords.
+    // Remap only this view so Alt+Tab and the persisted assignments stay stable.
+    pub fn for_hold(&self, shortcut: &str) -> std::borrow::Cow<'_, Self> {
+        if !cfg!(windows)
+            || !self.codes.iter().any(|code| code.contains('L'))
+            || !crate::config::Shortcut::parse(shortcut)
+                .is_ok_and(|s| s.modifiers & crate::config::SUPER != 0)
+        {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut safe = self.clone();
+        safe.alphabet.retain(|key| key != 'L');
+        safe.resize_pool(self.codes.len());
+        safe.assign_free(self.assignments.keys().cloned().collect());
+        std::borrow::Cow::Owned(safe)
+    }
+
     pub fn sync(&mut self, config: &Config, ids: &[String]) {
         if self.alphabet != config.hint_alphabet {
             *self = Self {
@@ -87,7 +105,10 @@ impl StableHints {
         if self.codes.len() < live.len() && self.codes.len() < self.alphabet.len().pow(2) {
             self.resize_pool(live.len());
         }
-        let mut sorted = ids.to_vec();
+        self.assign_free(ids.to_vec());
+    }
+
+    fn assign_free(&mut self, mut sorted: Vec<String>) {
         sorted.sort();
         let mut used: HashSet<_> = self.assignments.values().cloned().collect();
         for id in sorted {
@@ -160,6 +181,30 @@ mod tests {
                 }
                 previous = codes;
             }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn win_hints_remap_both_positions_without_changing_cached_codes() {
+        for (alphabet, count, capacity) in [("ASLD", 10, 9), ("LA", 4, 1), ("ALSGE", 20, 16)] {
+            let config = Config {
+                hint_alphabet: alphabet.into(),
+                ..Config::default()
+            };
+            let ids: Vec<_> = (0..count).map(|i| i.to_string()).collect();
+            let mut hints = StableHints::default();
+            hints.sync(&config, &ids);
+            let before = hints.assignments.clone();
+            for shortcut in ["Super+Tab", "Ctrl+Super+Tab"] {
+                let safe = hints.for_hold(shortcut);
+                assert_eq!(safe.assignments.len(), capacity);
+                assert!(safe.codes.iter().all(|code| !code.contains('L')));
+                check_codes(&safe.codes);
+                assert_eq!(safe.assignments, hints.for_hold(shortcut).assignments);
+            }
+            assert_eq!(hints.for_hold("Alt+Tab").assignments, before);
+            assert_eq!(hints.for_hold("Ctrl+Tab").assignments, before);
         }
     }
 

@@ -323,6 +323,7 @@ impl Engine {
                     &self.config,
                     &items.iter().map(|w| w.id.clone()).collect::<Vec<_>>(),
                 );
+                let hints = hints.for_hold(&self.config.tabs_hold_shortcut);
                 let active = items
                     .iter()
                     .position(|w| w.content.as_ref().is_some_and(|c| c.active));
@@ -542,15 +543,17 @@ impl Engine {
                 &windows.iter().map(|w| w.id.clone()).collect::<Vec<_>>(),
             );
         }
+        let hints = match layer {
+            Layer::Desktops => self.desktop_hints.for_hold(&self.config.desktops_hold_shortcut),
+            Layer::Application => self.hints.for_hold(&self.config.application_hold_shortcut),
+            Layer::Windows => self.hints.for_hold(&self.config.hold_shortcut),
+            Layer::Tabs => self.hints.for_hold(&self.config.tabs_hold_shortcut),
+        };
         let items: Vec<_> = windows
             .into_iter()
-            .map(|window| {
-                let hint = if layer == Layer::Desktops {
-                    self.desktop_hints.get(&window.id)
-                } else {
-                    self.hints.get(&window.id)
-                };
-                HintWindow { window, hint }
+            .map(|window| HintWindow {
+                hint: hints.get(&window.id),
+                window,
             })
             .collect();
         let selected = if items.is_empty() {
@@ -2046,6 +2049,26 @@ mod tests {
         e.navigate(1);
         assert_eq!(e.session.selected.as_deref(), Some("0")); // Tab still cycles.
     }
+    #[cfg(windows)]
+    #[test]
+    fn windows_lock_key_is_never_a_hint_under_win() {
+        let mut e = engine(12);
+        e.config.hold_shortcut = "Super+Tab".into();
+        e.config.application_enabled = true;
+        e.open(Mode::Held, false);
+        assert!(e.session.windows.iter().all(|w| !w.hint.contains('L')));
+        for w in &e.session.windows {
+            let original = e.hints.get(&w.window.id);
+            if original != "L" {
+                assert_eq!(w.hint, original);
+            } else {
+                assert!(!w.hint.is_empty());
+            }
+        }
+        e.open_layer(Layer::Application, Mode::Held, false, false, None);
+        assert!(e.session.windows.iter().any(|w| w.hint == "L"));
+    }
+
     #[test]
     fn expanding_to_two_keys_cannot_change_an_open_overview() {
         let mut e = engine(26);
