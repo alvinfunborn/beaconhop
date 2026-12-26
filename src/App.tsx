@@ -15,7 +15,7 @@ import { ScreenBuoyIntegration } from "./ScreenBuoyIntegration";
 import { PluginStatus } from "./PluginStatus";
 import { ContinuationKeys } from "./ContinuationKeys";
 import { HintAppearance } from "./HintAppearance";
-import { hintVariables } from "./hints";
+import { hintVariables, nativeHintRegions } from "./hints";
 import { Icon, type IconName } from "./Icons";
 import { SettingsSearch, type SettingsDestination } from "./SettingsSearch";
 const isMac = navigator.platform.toLowerCase().includes("mac");
@@ -1000,6 +1000,8 @@ function Switcher({ config, zh }: { config: Config; zh: boolean }) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const marker = document.getElementById("window-" + session.selected)
       ?.querySelector(".spatial-card :is(.window-hint,.window-focus-marker)");
+    // A scaled badge would expose the fixed DWM cutout while it animates.
+    if (marker?.closest(".window-card")?.querySelector(".native-preview-area")) return;
     const animation = marker?.animate([
       {transform:"translate(-50%,-50%) scale(.86)", offset:0},
       {transform:"translate(-50%,-50%) scale(1.04)", offset:.65},
@@ -1347,15 +1349,7 @@ function WindowCard({
             ? physicalRect(r)
             : null;
         const badge = element.current?.querySelector<HTMLElement>(".window-hint,.window-focus-marker");
-        const hint = badge?.getBoundingClientRect();
-        // DWM previews sit above the webview. Reserve the static sign's whole
-        // footprint, including its pointer, origin dot and maximum pop scale.
-        const sign = depth !== undefined && selected;
-        const extra = sign && badge ? parseFloat(getComputedStyle(badge).fontSize) * .22 + 4 : 3;
-        const width = badge ? badge.offsetWidth * (sign ? 1.04 : 1) + extra * 2 : 0;
-        const height = badge ? badge.offsetHeight * (sign ? 1.04 : 1) + extra * 2 : 0;
-        const hintBounds = hint ? { x: (hint.x + hint.width / 2 - width / 2) * scale,
-          y: (hint.y + hint.height / 2 - height / 2) * scale, width:width * scale, height:height * scale } : null;
+        const hintRegions = badge ? nativeHintRegions(badge, depth !== undefined && selected, scale) : [];
         // Unlike images in the document, DWM draws over every card. Clip the
         // visible pieces of a back window to the same stacking order as the UI.
         const occlusions = bounds && stacked && depth !== undefined
@@ -1368,7 +1362,7 @@ function WindowCard({
               .filter(card => intersects(r, card))
               .map(physicalRect)
           : [];
-        call("set_live_preview", { id: w.id, sessionId, bounds, hintBounds, occlusions }).catch(() => {});
+        call("set_live_preview", { id: w.id, sessionId, bounds, hintRegions, occlusions }).catch(() => {});
       });
     };
     const observer = new ResizeObserver(update);
@@ -1385,11 +1379,11 @@ function WindowCard({
       observer.disconnect();
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
-      call("set_live_preview", { id: w.id, sessionId, bounds: null, hintBounds: null }).catch(
+      call("set_live_preview", { id: w.id, sessionId, bounds: null, hintRegions: [] }).catch(
         () => {},
       );
     };
-  }, [w.id, sessionId, thumbnails, filtered, search, selected, departure, prefix, depth, stacked, tile?.x, tile?.y, tile?.width, tile?.height]);
+  }, [w.id, sessionId, thumbnails, filtered, search, selected, departure, prefix, depth, stacked, hintStyle.radius, tile?.x, tile?.y, tile?.width, tile?.height]);
   return (
     <button
       ref={element}

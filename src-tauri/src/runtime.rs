@@ -1205,7 +1205,7 @@ pub fn set_live_preview(
     id: String,
     session_id: u64,
     bounds: Option<Bounds>,
-    hint_bounds: Option<Bounds>,
+    hint_regions: Vec<Bounds>,
     occlusions: Option<Vec<Bounds>>,
 ) -> bool {
     let e = rt().engine.lock().unwrap();
@@ -1242,7 +1242,7 @@ pub fn set_live_preview(
         &format!("{session_id}:{}:{id}", panel.label()),
         &target,
         bounds,
-        hint_bounds,
+        &hint_regions,
         occlusions.as_deref().unwrap_or_default(),
     )
 }

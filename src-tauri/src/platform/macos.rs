@@ -145,7 +145,7 @@ pub fn live_preview(
     _: &str,
     _: &Destination,
     _: Option<Bounds>,
-    _: Option<Bounds>,
+    _: &[Bounds],
     _: &[Bounds],
 ) -> bool {
     false

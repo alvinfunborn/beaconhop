@@ -632,11 +632,28 @@ test('native preview cutouts include the enlarged sign and search marker',async(
   async function check(id:string,marker:string){
     await expect.poll(()=>page.evaluate(({id,marker})=>{
       const sent=(window as any).__livePreviews?.[id],badge=document.querySelector('#window-'+id+' '+marker);
-      if(!sent?.hintBounds||!badge)return false;
-      const h=sent.hintBounds,b=badge.getBoundingClientRect(),f=parseFloat(getComputedStyle(badge).fontSize),s=devicePixelRatio;
-      return h.x/s<=b.left-3 && (h.x+h.width)/s>=b.right+3 && h.y/s<=b.top-3 && (h.y+h.height)/s>=b.bottom+f*.22+3;
+      if(!sent?.hintRegions?.length || !badge)return false;
+      const bands=sent.hintRegions,b=badge.getBoundingClientRect(),s=devicePixelRatio;
+      const first=bands[0],last=bands[bands.length-1];
+      const arrow=parseFloat(getComputedStyle(badge,'::after').borderTopWidth);
+      const border=parseFloat(getComputedStyle(badge).borderBottomWidth);
+      const widths=bands.map((r:any)=>r.width);
+      return Math.abs(first.y-b.top*s)<=1 && Math.abs(Math.max(...widths)-b.width*s)<=1 &&
+        first.width<b.width*s && last.width<b.width*s/2 &&
+        Math.abs(last.y+last.height-(b.bottom+arrow-border)*s)<=1 &&
+        bands.every((r:any,i:number)=>Math.abs(r.x+r.width/2-(b.left+b.width/2)*s)<=1 &&
+          (!i || bands[i-1].y+bands[i-1].height===r.y));
     },{id,marker})).toBe(true);
   }
+  await expect.poll(()=>page.evaluate(()=>['0','2'].every(id=>{
+    const bands=(window as any).__livePreviews?.[id]?.hintRegions;
+    const box=document.querySelector('#window-'+id+' .window-hint')?.getBoundingClientRect();
+    if(!box || !bands?.length)return false;
+    const first=bands[0],last=bands[bands.length-1],width=box.width*devicePixelRatio;
+    return first.width<width && last.width<width &&
+      Math.abs(first.y-box.top*devicePixelRatio)<=1 &&
+      Math.abs(last.y+last.height-box.bottom*devicePixelRatio)<=1;
+  }))).toBe(true);
   await check('1','.window-hint');
   await api(page,'navigate',{delta:-1});await check('0','.window-hint');
   await api(page,'open_search');

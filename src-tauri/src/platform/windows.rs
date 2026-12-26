@@ -747,7 +747,7 @@ pub fn live_preview(
     key: &str,
     target: &Destination,
     bounds: Option<Bounds>,
-    hint: Option<Bounds>,
+    hint_regions: &[Bounds],
     occlusions: &[Bounds],
 ) -> bool {
     let mut previews = LIVE_PREVIEWS.lock().unwrap();
@@ -780,7 +780,7 @@ pub fn live_preview(
             width,
             height,
         };
-        let pieces = crate::panel::preview_regions(&fitted, hint.as_ref(), occlusions);
+        let pieces = crate::panel::preview_regions(&fitted, hint_regions, occlusions);
         let mut active = Vec::with_capacity(pieces.len());
         for piece in pieces {
             let Some(handle) = reusable.next().or_else(register) else {

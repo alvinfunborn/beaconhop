@@ -77,9 +77,9 @@ pub fn size(windows: &[Destination], available: &Bounds, compact: bool, extra: f
 }
 
 #[cfg(any(target_os = "windows", test))]
-pub fn preview_regions(rect: &Bounds, hint: Option<&Bounds>, occlusions: &[Bounds]) -> Vec<Bounds> {
+pub fn preview_regions(rect: &Bounds, hint_regions: &[Bounds], occlusions: &[Bounds]) -> Vec<Bounds> {
     let mut pieces = vec![rect.clone()];
-    for obstacle in hint.into_iter().chain(occlusions) {
+    for obstacle in hint_regions.iter().chain(occlusions) {
         pieces = pieces
             .into_iter()
             .flat_map(|piece| subtract(&piece, obstacle))
@@ -168,7 +168,7 @@ mod tests {
             width: 40.,
             height: 40.,
         };
-        let pieces = preview_regions(&rect, Some(&hint), &[]);
+        let pieces = preview_regions(&rect, std::slice::from_ref(&hint), &[]);
         assert_eq!(pieces.len(), 4);
         assert_eq!(
             pieces.iter().map(|r| r.width * r.height).sum::<f64>(),
@@ -182,7 +182,7 @@ mod tests {
                     || r.y >= hint.y + hint.height
             );
         }
-        assert_eq!(preview_regions(&rect, None, &[]).len(), 1);
+        assert_eq!(preview_regions(&rect, &[], &[]).len(), 1);
     }
 
     #[test]
@@ -211,12 +211,12 @@ mod tests {
             width: 50.,
             height: 70.,
         };
-        let clipped = preview_regions(&rect, Some(&hint), &[front, overlapping]);
+        let clipped = preview_regions(&rect, std::slice::from_ref(&hint), &[front, overlapping]);
         assert_eq!(
             clipped.iter().map(|r| r.width * r.height).sum::<f64>(),
             5800.
         );
-        assert!(preview_regions(&rect, None, &[rect.clone()]).is_empty());
+        assert!(preview_regions(&rect, &[], &[rect.clone()]).is_empty());
     }
     #[test]
     fn few_windows_stay_small_and_large_inventories_fit_each_display() {

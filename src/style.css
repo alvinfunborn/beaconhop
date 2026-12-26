@@ -1132,3 +1132,8 @@ textarea {
 .display-overview .switcher-header > img { width:28px; height:28px; }
 .display-overview .switcher-heading h1 { font-size:16px; margin:0; }
 .display-overview .switcher-context { font-size:11px; }
+
+/* Keep the origin dot inside the live thumbnail's rounded cutout. */
+.spatial-card.selected.departure:has(.native-preview-area) :is(.window-hint,.window-focus-marker)::before {
+  top: 0; right: 0;
+}
