@@ -1664,7 +1664,17 @@ mod tests {
         assert!(!e.handle(key("Backslash", 0, true)).consumed);
         assert_eq!(e.session.mode, Mode::Inactive);
         e.handle(key("Tab", ALT, true));
-        e.handle(key("Backquote", ALT, true));
+        e.handle(key("Tab", ALT, false));
+        // Rebinding frees Backquote, so it cancels instead of entering search.
+        let cancel = e.handle(key("Backquote", ALT, true));
+        assert!(cancel.consumed);
+        assert!(matches!(cancel.actions.as_slice(), [Action::Cancel(..)]));
+        assert_eq!(e.session.mode, Mode::Inactive);
+        assert!(e.handle(key("Backquote", ALT, false)).consumed);
+        assert!(e.handle(key("Alt", 0, false)).actions.is_empty());
+
+        e.handle(key("Tab", ALT, true));
+        e.handle(key("Tab", ALT, false));
         assert_eq!(e.session.mode, Mode::Held);
         assert!(e.handle(key("Backslash", ALT, true)).consumed);
         assert_eq!(e.session.mode, Mode::Search);
