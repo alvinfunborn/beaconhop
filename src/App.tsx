@@ -1044,9 +1044,14 @@ function Switcher({ config, zh }: { config: Config; zh: boolean }) {
           e.keyCode === 229
         )
           return;
-        if (e.key === "Escape") {
+        if (
+          e.key === "Escape" ||
+          ["PageUp", "PageDown", "Insert", "Pause", "ScrollLock", "PrintScreen"].includes(e.key) ||
+          /^F([1-9]|1\d|2[0-4])$/.test(e.key)
+        ) {
           e.preventDefault();
-          action("cancel");
+          if (!e.repeat) action("cancel");
+          return;
         }
         if (e.key === "Enter") {
           e.preventDefault();

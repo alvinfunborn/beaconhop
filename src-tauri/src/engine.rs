@@ -544,7 +544,9 @@ impl Engine {
             );
         }
         let hints = match layer {
-            Layer::Desktops => self.desktop_hints.for_hold(&self.config.desktops_hold_shortcut),
+            Layer::Desktops => self
+                .desktop_hints
+                .for_hold(&self.config.desktops_hold_shortcut),
             Layer::Application => self.hints.for_hold(&self.config.application_hold_shortcut),
             Layer::Windows => self.hints.for_hold(&self.config.hold_shortcut),
             Layer::Tabs => self.hints.for_hold(&self.config.tabs_hold_shortcut),
@@ -1165,16 +1167,25 @@ impl Engine {
                 response.actions =
                     self.open_layer(layer, mode, event.modifiers & SHIFT != 0, false, origin);
             }
-        } else if self.session.loading && self.session.mode == Mode::Search {
-            response.consumed =
-                !matches!(event.key.as_str(), "Alt" | "Control" | "Super" | "Shift");
+        } else if self.session.mode == Mode::Search {
+            // The search field owns text editing and IME keys once focused.
+            // Always intercept F20 here, before SB can treat it as Caps Lock.
+            let key = event.key.as_str();
+            let function_key = key
+                .strip_prefix('F')
+                .is_some_and(|n| matches!(n.parse::<u8>(), Ok(1..=24)));
+            let cancel_loading =
+                self.session.loading && (function_key || matches!(key, "PageUp" | "PageDown"));
+            if !event.repeat && (key == "F20" || cancel_loading) {
+                response.actions = self.cancel();
+                self.drain_modifiers = hold.modifiers & event.modifiers;
+                response.consumed = true;
+            } else if self.session.loading {
+                response.consumed = !matches!(key, "Alt" | "Control" | "Super" | "Shift");
+            }
         } else if self.session.mode == Mode::Held {
             match event.key.as_str() {
                 "Alt" | "Control" | "Super" | "Shift" => return response,
-                "Escape" => {
-                    response.actions = self.cancel();
-                    self.drain_modifiers = hold.modifiers;
-                }
                 key if key
                     == crate::config::parse_search_entry_key(&self.config.search_entry_key)
                         .expect("validated configuration") =>
@@ -1253,6 +1264,12 @@ impl Engine {
                             response.actions.push(Action::Publish);
                         }
                     }
+                }
+                // Escape and any fresh key unused by this layer cancel, even
+                // while the original shortcut modifier is still held.
+                _ if !event.repeat => {
+                    response.actions = self.cancel();
+                    self.drain_modifiers = hold.modifiers & event.modifiers;
                 }
                 _ => {}
             }
@@ -1410,6 +1427,30 @@ mod tests {
             .actions
             .iter()
             .any(|action| matches!(action, Action::Activate(..))));
+    }
+    #[test]
+    fn unused_key_cancels_without_committing_on_modifier_release() {
+        for name in ["Escape", "PageUp", "PageDown", "F1", "F2", "F20", "Unknown"] {
+            for sticky in [false, true] {
+                let mut e = engine(5);
+                e.handle(key("Tab", ALT, true));
+                e.handle(key("Tab", ALT, false));
+                e.session.sticky = sticky;
+                let mods = if sticky { 0 } else { ALT };
+                let mut press = key(name, mods, true);
+                let cancel = e.handle(press.clone());
+                assert!(cancel.consumed);
+                assert!(
+                    matches!(cancel.actions.as_slice(), [Action::Cancel(_, Some(w))] if w.id == "0")
+                );
+                assert_eq!(e.session.mode, Mode::Inactive);
+                press.repeat = true;
+                assert!(e.handle(press).consumed);
+                assert!(e.handle(key(name, mods, false)).consumed);
+                assert!(e.handle(key("Alt", 0, false)).actions.is_empty());
+                assert!(!e.handle(key(name, 0, true)).consumed);
+            }
+        }
     }
     #[test]
     fn complete_hint_commits_immediately_and_drains_key_releases() {

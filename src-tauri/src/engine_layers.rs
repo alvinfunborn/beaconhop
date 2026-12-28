@@ -77,7 +77,12 @@ fn tabs(e: &Engine) -> Vec<Destination> {
 #[test]
 fn lock_key_filter_follows_rebound_shortcuts_in_every_layer() {
     for rebound in [false, true] {
-        for layer in [Layer::Windows, Layer::Desktops, Layer::Application, Layer::Tabs] {
+        for layer in [
+            Layer::Windows,
+            Layer::Desktops,
+            Layer::Application,
+            Layer::Tabs,
+        ] {
             let mut e = engine();
             e.config.hint_alphabet = "LASDFG".into();
             // All windows belong to the focused application so every layer
